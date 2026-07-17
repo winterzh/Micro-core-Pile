@@ -1,4 +1,4 @@
-"""Acceleration-event features for the ADXL355 chain."""
+"""ADXL355 采集链的加速度事件特征。"""
 
 from __future__ import annotations
 
@@ -31,11 +31,11 @@ class VibrationFeatures:
 def _xyz_samples(values: ArrayLike) -> np.ndarray:
     samples = np.asarray(values, dtype=np.float64)
     if samples.ndim != 2 or samples.shape[1] != 3:
-        raise ValueError("expected an N×3 array in X/Y/Z order")
+        raise ValueError("需要按 X/Y/Z 排列的 N×3 数组")
     if samples.shape[0] < 32:
-        raise ValueError("at least 32 samples are required")
+        raise ValueError("至少需要 32 个采样点")
     if not np.all(np.isfinite(samples)):
-        raise ValueError("samples contain NaN or infinity")
+        raise ValueError("采样数据中包含 NaN 或无穷大")
     return samples
 
 
@@ -48,9 +48,9 @@ def bandpass_filter(
     order: int = 4,
 ) -> np.ndarray:
     if sample_rate_hz <= 0:
-        raise ValueError("sample_rate_hz must be positive")
+        raise ValueError("sample_rate_hz 必须大于零")
     if not 0 < low_hz < high_hz < sample_rate_hz / 2:
-        raise ValueError("band must satisfy 0 < low < high < Nyquist")
+        raise ValueError("频带必须满足 0 < low < high < 奈奎斯特频率")
     sos = butter(
         order,
         (low_hz, high_hz),
@@ -70,10 +70,10 @@ def dominant_frequency_hz(
 ) -> float:
     signal = np.asarray(waveform, dtype=np.float64)
     if signal.ndim != 1 or signal.size < 8:
-        raise ValueError("waveform must be a one-dimensional array")
+        raise ValueError("波形必须是一维数组，且至少包含 8 个采样点")
     upper = sample_rate_hz / 2 if max_hz is None else min(max_hz, sample_rate_hz / 2)
     if not 0 <= min_hz < upper:
-        raise ValueError("invalid frequency search range")
+        raise ValueError("频率搜索范围无效")
 
     centered = signal - np.mean(signal)
     spectrum = np.fft.rfft(centered * np.hanning(centered.size))
@@ -120,13 +120,11 @@ def extract_vibration_features(
     ),
     edge_guard_s: float | None = None,
 ) -> VibrationFeatures:
-    """Extract auditable time/frequency features from a three-axis event.
+    """从三轴事件中提取可审计的时域和频域特征。
 
-    A high-pass filter needs settled pre/post-trigger data. By default, the
-    first and last three periods of the low cutoff are excluded from feature
-    peaks. The normal five-second pre-trigger buffer is much longer than this
-    guard. Production code should reject an event record that lacks enough
-    settled context instead of silently treating a filter transient as PPV.
+    高通滤波需要已稳定的触发前后数据。默认情况下，特征峰值不纳入记录首尾各三个
+    低截止频率周期。常规 5 秒触发前缓存足以覆盖该保护区。量产代码应拒绝稳定上下文
+    不足的事件记录，避免将滤波暂态当作真实振动峰值。
     """
 
     samples = _xyz_samples(acceleration_g)
@@ -135,10 +133,10 @@ def extract_vibration_features(
     filtered = bandpass_filter(samples, sample_rate_hz, low_hz, high_hz)
     guard_s = 3.0 / low_hz if edge_guard_s is None else edge_guard_s
     if guard_s < 0:
-        raise ValueError("edge_guard_s cannot be negative")
+        raise ValueError("edge_guard_s 不能为负数")
     guard_samples = int(round(guard_s * sample_rate_hz))
     if guard_samples and 2 * guard_samples >= filtered.shape[0] - 32:
-        raise ValueError("event record is too short for the requested edge guard")
+        raise ValueError("事件记录太短，无法满足设定的边缘保护时长")
     analyzed = (
         filtered
         if guard_samples == 0

@@ -1,12 +1,11 @@
-"""Slow-tilt processing for the ADXL355 measurement chain.
+"""ADXL355 测量链的慢倾角处理。
 
-Units:
-    - acceleration input: g
-    - angles: degrees
-    - temperature: degrees Celsius
+单位：
+    - 加速度输入：g
+    - 角度：度
+    - 温度：摄氏度
 
-The quality gate intentionally separates "a numerical angle was computed"
-from "the angle is trustworthy as a static-gravity observation".
+质量门控会分别给出角度计算结果和静态重力观测有效性，避免将动态窗口的数值解当作静态倾角。
 """
 
 from __future__ import annotations
@@ -43,18 +42,18 @@ class TiltResult:
 def _xyz_samples(values: ArrayLike) -> np.ndarray:
     samples = np.asarray(values, dtype=np.float64)
     if samples.ndim != 2 or samples.shape[1] != 3:
-        raise ValueError("expected an N×3 array in X/Y/Z order")
+        raise ValueError("需要按 X/Y/Z 排列的 N×3 数组")
     if samples.shape[0] < 16:
-        raise ValueError("at least 16 samples are required")
+        raise ValueError("至少需要 16 个采样点")
     if not np.all(np.isfinite(samples)):
-        raise ValueError("samples contain NaN or infinity")
+        raise ValueError("采样数据中包含 NaN 或无穷大")
     return samples
 
 
 def _vector3(values: ArrayLike, name: str) -> np.ndarray:
     vector = np.asarray(values, dtype=np.float64)
     if vector.shape != (3,):
-        raise ValueError(f"{name} must contain exactly three values")
+        raise ValueError(f"{name} 必须恰好包含 3 个值")
     return vector
 
 
@@ -67,11 +66,10 @@ def calibrate_acceleration(
     bias_temp_coefficient_g_per_c: ArrayLike | None = None,
     reference_temperature_c: float = 25.0,
 ) -> np.ndarray:
-    """Apply per-device bias, non-orthogonality, scale and linear temperature correction.
+    """应用单机零偏、非正交、比例因子和线性温度修正。
 
-    Production data should normally use a piecewise table or a validated
-    polynomial rather than assuming one linear coefficient over the full
-    temperature range. This function is deliberately small enough to audit.
+    量产数据通常应使用分段表或经过验证的多项式，不宜在全温区共用单一线性系数。
+    本函数仅保留便于审计的基础实现。
     """
 
     samples = _xyz_samples(raw_acceleration_g)
@@ -81,7 +79,7 @@ def calibrate_acceleration(
         else np.asarray(calibration_matrix, dtype=np.float64)
     )
     if matrix.shape != (3, 3):
-        raise ValueError("calibration_matrix must be 3×3")
+        raise ValueError("calibration_matrix 必须是 3×3 矩阵")
 
     effective_bias = (
         np.zeros(3, dtype=np.float64)
@@ -99,13 +97,13 @@ def calibrate_acceleration(
 
 
 def gravity_vector_angle_deg(reference_g: ArrayLike, current_g: ArrayLike) -> float:
-    """Return the unsigned angle between two gravity vectors."""
+    """返回两个重力向量之间的无符号夹角。"""
 
     reference = _vector3(reference_g, "reference_g")
     current = _vector3(current_g, "current_g")
     denominator = np.linalg.norm(reference) * np.linalg.norm(current)
     if denominator <= np.finfo(np.float64).eps:
-        raise ValueError("gravity vectors must have non-zero magnitude")
+        raise ValueError("重力向量的模必须大于零")
     cosine = float(np.clip(np.dot(reference, current) / denominator, -1.0, 1.0))
     return float(np.degrees(np.arccos(cosine)))
 
@@ -119,20 +117,17 @@ def estimate_tilt(
     gravity_norm_tolerance_g: float = 0.05,
     dynamic_rms_limit_g: float = 0.02,
 ) -> TiltResult:
-    """Estimate static tilt and return an explicit validity decision.
+    """估计静态倾角，并明确返回结果是否有效。
 
-    The axis convention in this example is right-handed X/Y/Z with +Z aligned
-    with gravity at the installation baseline. The reported direction is the
-    azimuth of the horizontal gravity projection in device coordinates. A
-    field product must rotate this result into the surveyed slope coordinate
-    system before display.
+    示例采用右手 X/Y/Z 坐标系，安装基准时 +Z 与重力方向对齐。输出方向是重力向量
+    水平投影在设备坐标系中的方位角。现场产品显示前，还需将结果旋转到测量得到的坡体坐标系。
     """
 
     samples = _xyz_samples(acceleration_g)
     if sample_rate_hz <= 0:
-        raise ValueError("sample_rate_hz must be positive")
+        raise ValueError("sample_rate_hz 必须大于零")
     if not 0 < lowpass_hz < sample_rate_hz / 2:
-        raise ValueError("lowpass_hz must be between 0 and Nyquist")
+        raise ValueError("lowpass_hz 必须位于 0 与奈奎斯特频率之间")
 
     sos = butter(4, lowpass_hz, btype="lowpass", fs=sample_rate_hz, output="sos")
     gravity_trace = sosfiltfilt(sos, samples, axis=0)

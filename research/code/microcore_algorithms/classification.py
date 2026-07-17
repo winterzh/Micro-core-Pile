@@ -1,8 +1,7 @@
-"""Auditable reference logic for event class and independent hazard state.
+"""事件分类与独立风险状态的可审计参考逻辑。
 
-The numbers below are illustrative engineering priors, not field thresholds.
-They exist to show data flow, unknown-class rejection and the deliberate
-separation of event interpretation from slope-hazard escalation.
+代码中的数值只是工程示例，不属于现场阈值。它们用于展示数据流、未知类拒识，
+以及事件解释与边坡风险状态的分开计算；两者可以共享证据。
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ class HazardResult:
 
 def _clamp(value: float) -> float:
     if not np.isfinite(value):
-        raise ValueError("evidence values must be finite")
+        raise ValueError("证据值必须是有限数")
     return float(np.clip(value, 0.0, 1.0))
 
 
@@ -55,7 +54,7 @@ def classify_event(
     minimum_score: float = 1.25,
     minimum_margin: float = 0.35,
 ) -> ClassificationResult:
-    """Classify an event with explicit unknown rejection."""
+    """对事件分类，并对证据不足或含混的输入进行未知类拒识。"""
 
     coherence = _clamp(evidence.multi_node_coherence)
     delay_match = _clamp(evidence.blast_delay_pattern_match)
@@ -150,10 +149,9 @@ def estimate_hazard_state(
     data_quality: float,
     ppv_limit_exceeded: bool = False,
 ) -> HazardResult:
-    """Return an internal state; project colors/levels are mapped elsewhere.
+    """返回内部风险状态，项目颜色和对外等级由其他模块映射。
 
-    A blast classification never automatically forces the slope state back to
-    normal. Residual tilt and multi-node evidence remain active after a blast.
+    爆破分类不会自动将边坡状态恢复为正常。爆破后的残余倾角和多节点证据仍参与计算。
     """
 
     consistency = _clamp(multi_node_consistency)

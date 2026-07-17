@@ -1,10 +1,7 @@
-"""Three-component particle-velocity processing for the geophone + ADS131M04 chain.
+"""检波器＋ADS131M04 采集链的三分量质点速度处理。
 
-The code-to-velocity conversion below is a transparent first-order example.
-A production instrument must use the measured transfer function of the full
-geophone, analog front end, ADC, digital equalizer, enclosure and mounting
-assembly. A scalar sensitivity is not sufficient near the geophone corner
-frequency.
+码值到速度的换算是可审计的一阶示例。量产仪器需使用检波器、模拟前端、ADC、数字均衡、
+壳体和安装组件的整链路实测传递函数。接近检波器拐点频率时，标量灵敏度无法准确表达幅相响应。
 """
 
 from __future__ import annotations
@@ -35,11 +32,11 @@ class PPVResult:
 def _xyz_samples(values: ArrayLike, name: str) -> np.ndarray:
     samples = np.asarray(values, dtype=np.float64)
     if samples.ndim != 2 or samples.shape[1] != 3:
-        raise ValueError(f"{name} must be an N×3 array in X/Y/Z order")
+        raise ValueError(f"{name} 必须是按 X/Y/Z 排列的 N×3 数组")
     if samples.shape[0] < 32:
-        raise ValueError("at least 32 samples are required")
+        raise ValueError("至少需要 32 个采样点")
     if not np.all(np.isfinite(samples)):
-        raise ValueError(f"{name} contains NaN or infinity")
+        raise ValueError(f"{name} 中包含 NaN 或无穷大")
     return samples
 
 
@@ -50,25 +47,24 @@ def ads131m04_codes_to_volts(
     pga_gain: float = 1.0,
     adc_bits: int = 24,
 ) -> np.ndarray:
-    """Convert signed ADC codes to differential input volts.
+    """将有符号 ADC 码值换算为差分输入电压。
 
-    Input codes are assumed to have already been sign-extended to normal
-    signed integers. The ideal transfer uses ±Vref/gain. Per-channel offset,
-    gain and reference measurements must be applied in production.
+    输入码值视为已完成符号扩展的常规有符号整数，理想传递范围为 ±Vref/gain。
+    量产版还需应用各通道的零偏、增益和参考电压实测值。
     """
 
     codes = np.asarray(signed_codes)
     if not np.issubdtype(codes.dtype, np.integer):
-        raise ValueError("signed_codes must contain signed integer ADC codes")
+        raise ValueError("signed_codes 必须包含有符号整数 ADC 码")
     if adc_bits < 2:
-        raise ValueError("adc_bits must be at least 2")
+        raise ValueError("adc_bits 至少为 2")
     if reference_voltage_v <= 0 or pga_gain <= 0:
-        raise ValueError("reference_voltage_v and pga_gain must be positive")
+        raise ValueError("reference_voltage_v 和 pga_gain 必须大于零")
 
     minimum = -(2 ** (adc_bits - 1))
     maximum = 2 ** (adc_bits - 1) - 1
     if np.any(codes < minimum) or np.any(codes > maximum):
-        raise ValueError(f"codes exceed signed {adc_bits}-bit range")
+        raise ValueError(f"码值超出有符号 {adc_bits} 位范围")
 
     full_scale_code = float(2 ** (adc_bits - 1))
     return (
@@ -88,29 +84,28 @@ def ads131m04_codes_to_velocity_cms(
     channel_scale: ArrayLike = (1.0, 1.0, 1.0),
     channel_offset_cms: ArrayLike = (0.0, 0.0, 0.0),
 ) -> np.ndarray:
-    """Convert three ADC channels into a first-order velocity estimate in cm/s.
+    """将三路 ADC 码值换算为单位 cm/s 的一阶速度估计。
 
-    This does not implement the frequency-dependent geophone equalizer.
-    Replace the scalar conversion with a calibrated complex transfer function
-    before using the result for a compliance report.
+    本函数没有实现随频率变化的检波器均衡。用于合规报告前，必须使用经过校准的复传递函数
+    替换当前标量换算。
     """
 
     codes = np.asarray(signed_codes)
     if codes.ndim != 2 or codes.shape[1] != 3:
-        raise ValueError("signed_codes must be an N×3 array")
+        raise ValueError("signed_codes 必须是 N×3 数组")
     if external_analog_gain <= 0:
-        raise ValueError("external_analog_gain must be positive")
+        raise ValueError("external_analog_gain 必须大于零")
 
     sensitivity = np.asarray(geophone_sensitivity_v_per_mps, dtype=np.float64)
     if sensitivity.ndim == 0:
         sensitivity = np.repeat(sensitivity, 3)
     if sensitivity.shape != (3,) or np.any(sensitivity <= 0):
-        raise ValueError("geophone sensitivity must be positive scalar or length 3")
+        raise ValueError("检波器灵敏度必须是正标量或长度为 3 的正值数组")
 
     scale = np.asarray(channel_scale, dtype=np.float64)
     offset = np.asarray(channel_offset_cms, dtype=np.float64)
     if scale.shape != (3,) or offset.shape != (3,):
-        raise ValueError("channel_scale and channel_offset_cms must have length 3")
+        raise ValueError("channel_scale 和 channel_offset_cms 的长度必须为 3")
 
     input_volts = ads131m04_codes_to_volts(
         codes,
@@ -129,23 +124,19 @@ def compute_ppv(
     analysis_band_hz: tuple[float, float] = (5.0, 315.0),
     edge_guard_s: float | None = None,
 ) -> PPVResult:
-    """Compute per-axis PPV, maximum component PPV and dominant frequency.
+    """计算各轴 PPV、三分量最大 PPV 和主频。
 
-    PPV is the maximum absolute value among the three orthogonal components,
-    not the peak of the vector magnitude. The default edge guard removes the
-    first and last three periods of the high-pass cutoff. With the planned
-    five-second pre-trigger and 20-to-30-second post-trigger buffers, the real
-    event remains in the valid interior. The exact filter and main-frequency
-    method must be frozen against the applicable standard and calibration
-    procedure.
+    PPV 取三个正交分量绝对值的最大值，不取向量模峰值。默认边缘保护会排除记录首尾
+    各三个高通截止频率周期。按计划配置 5 秒触发前缓存和 20～30 秒触发后缓存时，
+    实际事件位于有效内区。滤波器和主频算法需按适用标准与校准规程冻结。
     """
 
     velocity = _xyz_samples(velocity_cms, "velocity_cms")
     if sample_rate_hz <= 0:
-        raise ValueError("sample_rate_hz must be positive")
+        raise ValueError("sample_rate_hz 必须大于零")
     low_hz, high_hz = analysis_band_hz
     if not 0 < low_hz < high_hz < sample_rate_hz / 2:
-        raise ValueError("analysis band must satisfy 0 < low < high < Nyquist")
+        raise ValueError("分析频带必须满足 0 < low < high < 奈奎斯特频率")
 
     sos = butter(
         4,
@@ -157,10 +148,10 @@ def compute_ppv(
     filtered = sosfiltfilt(sos, velocity, axis=0)
     guard_s = 3.0 / low_hz if edge_guard_s is None else edge_guard_s
     if guard_s < 0:
-        raise ValueError("edge_guard_s cannot be negative")
+        raise ValueError("edge_guard_s 不能为负数")
     guard_samples = int(round(guard_s * sample_rate_hz))
     if guard_samples and 2 * guard_samples >= filtered.shape[0] - 32:
-        raise ValueError("event record is too short for the requested edge guard")
+        raise ValueError("事件记录太短，无法满足设定的边缘保护时长")
     analyzed = (
         filtered
         if guard_samples == 0

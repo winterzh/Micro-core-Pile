@@ -1,4 +1,4 @@
-"""Run a synthetic dual-node event through the reference algorithms."""
+"""使用合成的双节点事件运行参考算法。"""
 
 from __future__ import annotations
 

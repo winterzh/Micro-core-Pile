@@ -1,8 +1,7 @@
-"""Reference algorithms for the Micro-core-Pile research project.
+"""微芯桩项目的可运行参考算法。
 
-These modules are executable engineering examples. They are not a calibrated
-instrument implementation and must not be used to issue safety decisions
-without system-level validation.
+这些模块用于说明数据流和算法边界。代码尚未完成仪器级校准与系统验证，
+不得直接用于安全决策。
 """
 
 from .classification import (
